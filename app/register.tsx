@@ -1,38 +1,65 @@
+import { auth, db } from "@/lib/firebase";
 import { router } from "expo-router";
 import { createUserWithEmailAndPassword } from "firebase/auth";
-import { doc, setDoc, serverTimestamp } from "firebase/firestore";
+import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Button, Surface, Text, TextInput } from "react-native-paper";
-import { auth, db } from "@/lib/firebase";
 
-/**
- * Register screen: creates account in Firebase Auth and saves user profile to Firestore users collection.
- * The same email/password can then be used to log in.
- */
-export default function RegisterScreen() {
+//refs：https://firebase.google.com/docs/auth/web/password-auth?utm_source=chatgpt.com&hl=zh-cn
+
+export default function RegisterScreen() 
+{
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
   const [loading, setLoading] = useState(false);
 
-  const handleRegister = async () => {
+  const handleRegister = async () => 
+    {
     if (!email.trim() || !password) {
       alert("Please enter email and password");
       return;
     }
     setLoading(true);
-    try {
-      const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      // Save user profile to Firestore users/{uid} for later use
-      await setDoc(doc(db, "users", user.uid), {
-        email: user.email ?? email.trim(),
+    try 
+    {
+      const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const user = result.user;
+      //email 因为用户可能没有email 或者 email是空
+      let userEmail = "";
+      //如果user.email存在 就用这个
+      if (user.email) 
+        {
+        userEmail = user.email;
+      } 
+      else 
+      {
+        //如果user.email不存在 就用email.trim
+        userEmail = email.trim();
+      }
+    
+      // 写入到 Firestore
+      await setDoc(doc(db, "users", user.uid), 
+      {
+        email: userEmail,
         createdAt: serverTimestamp(),
       });
-      router.replace("/onboarding/step1" as never);
-    } catch (err: unknown) {
-      const message = err && typeof err === "object" && "message" in err ? String((err as { message: string }).message) : "Registration failed";
-      alert(message);
-    } finally {
+    
+      // 跳转【onboarding】页面
+      router.replace("/onboarding/step1");
+    } 
+    catch (e) 
+    {
+      if (e instanceof Error) 
+      {
+        alert(e.message);
+      } 
+      else 
+      {
+        alert("Registration failed");
+      }
+    } finally 
+    {
       setLoading(false);
     }
   };

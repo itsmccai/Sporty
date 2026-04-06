@@ -1,0 +1,107 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /** 活动报名名单（活动群聊权限以此为准，避免 chats.participants 漏同步） */
+    function activityParticipants(aid) {
+      return get(/databases/$(database)/documents/activities/$(aid)).data.get('participants', []);
+    }
+
+    /** 父文档 chats/{chatId} 的 data（用于子集合 rules） */
+    function chatRoomData(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data;
+    }
+
+    /** 是否可读/写该房间的 messages（DM 看 chats.participants；活动群看 activities.participants） */
+    function canAccessChatMessages(chatId) {
+      let c = chatRoomData(chatId);
+      return (
+        // 私聊 / 旧互聊文档（无 activity）
+        (
+          c.get('chatType', 'dm') != 'activity'
+          && request.auth.uid in c.get('participants', [])
+        )
+        || (
+          c.get('chatType', '') == 'activity'
+          && c.get('activityId', '') != ''
+          && request.auth.uid in activityParticipants(c.get('activityId', ''))
+        )
+      );
+    }
+
+    match /activities/{activityId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.participants is list
+        && request.auth.uid in request.resource.data.participants;
+      allow delete: if request.auth != null
+        && resource.data.hostUid == request.auth.uid;
+      allow update: if request.auth != null && (
+        resource.data.hostUid == request.auth.uid
+        || (
+          request.resource.data.hostUid == resource.data.hostUid
+          && request.resource.data.participants is list
+          && request.auth.uid in request.resource.data.participants
+          && !(request.auth.uid in resource.data.get('participants', []))
+          && request.resource.data.participants.size()
+             == resource.data.get('participants', []).size() + 1
+        )
+      );
+    }
+
+    match /users/{userId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.auth.uid == userId;
+      allow update: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /likes/{likeId} {
+      allow read: if request.auth != null && resource != null
+        && (resource.data.fromUid == request.auth.uid
+            || resource.data.toUid == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.fromUid == request.auth.uid;
+    }
+
+    match /chats/{chatId} {
+      // 读：在 chats.participants 里，或是活动成员（可打开 act_* 文档与群消息）
+      allow read: if request.auth != null && resource != null && (
+        request.auth.uid in resource.data.get('participants', [])
+        || (
+          resource.data.get('chatType', '') == 'activity'
+          && resource.data.get('activityId', '') != ''
+          && request.auth.uid in activityParticipants(resource.data.get('activityId', ''))
+        )
+      );
+
+      allow create: if request.auth != null
+        && request.resource.data.participants is list
+        && request.auth.uid in request.resource.data.participants;
+
+      // 更新：同上（发消息 batch 会改 updatedAt；Join 会 arrayUnion participants）
+      allow update: if request.auth != null && resource != null && (
+        request.auth.uid in resource.data.get('participants', [])
+        || (
+          resource.data.get('chatType', '') == 'activity'
+          && resource.data.get('activityId', '') != ''
+          && request.auth.uid in activityParticipants(resource.data.get('activityId', ''))
+        )
+      );
+
+      match /messages/{messageId} {
+        allow read: if request.auth != null
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && canAccessChatMessages(chatId);
+
+        allow create: if request.auth != null
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && canAccessChatMessages(chatId)
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 4000;
+      }
+    }
+  }
+}

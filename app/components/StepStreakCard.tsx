@@ -1,4 +1,7 @@
+import { auth, db } from "@/lib/firebase";
+import { localDateKey } from "@/lib/dateKey";
 import * as ExpoHealthKit from "@kayzmann/expo-healthkit";
+import { doc, updateDoc } from "firebase/firestore";
 import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
@@ -28,7 +31,7 @@ function endOfDay(date: Date) {
 }
 
 function formatDateLabel(date: Date) {
-  return `${date.getMonth() + 1}月${date.getDate()}日`;
+  return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
 function getLastNDays(count: number) {
@@ -41,16 +44,12 @@ function getLastNDays(count: number) {
 }
 
 function calculateStreak(days: DayStepItem[]) {
-  // 从今天开始往前看
-  // 今天达标：从今天往前连续算
-  // 今天没达标：从昨天往前连续算
   let streak = 0;
 
   for (let i = days.length - 1; i >= 0; i--) {
     const item = days[i];
 
     if (i === days.length - 1 && !item.completed) {
-      // 今天未完成，不计入 streak，继续往前看昨天
       continue;
     }
 
@@ -99,7 +98,7 @@ function DayNode({ item }: { item: DayStepItem }) {
         <View style={styles.pendingCircle} />
       )}
 
-      <Text style={styles.stepsText}>{item.steps.toLocaleString()} 步</Text>
+      <Text style={styles.stepsText}>{item.steps.toLocaleString()} steps</Text>
       <Text style={styles.dateText}>{item.label}</Text>
     </View>
   );
@@ -119,12 +118,11 @@ export default function StepStreakCard() {
       const available = ExpoHealthKit.isAvailable();
 
       if (!available) {
-        setError("当前设备不可用 Apple Health");
+        setError("Apple Health is not available on this device.");
         setDays([]);
         return;
       }
 
-      // 确保已授权（Profile tab 里可能没走 onboarding step1）
       await ExpoHealthKit.requestAuthorization(["Steps"], []);
 
       const dates = getLastNDays(MAX_DAYS);
@@ -152,14 +150,24 @@ export default function StepStreakCard() {
       );
 
       setDays(results);
+
+      const u = auth.currentUser;
+      if (u) {
+        const todayItem = results.find((r) => r.isToday);
+        if (todayItem) {
+          updateDoc(doc(db, "users", u.uid), {
+            stepsToday: todayItem.steps,
+            stepsDayKey: localDateKey(),
+          }).catch(() => {});
+        }
+      }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "读取步数失败";
-      // iOS HealthKit 常见：HKErrorDomain error 2 => 数据受限/未授权/缺少 capability
+      const msg = e instanceof Error ? e.message : "Failed to read step count";
       const maybeRestricted =
         typeof msg === "string" && /error\s*2\b/i.test(msg);
       setError(
         maybeRestricted
-          ? "无法读取 Apple Health 步数（权限未授权或 HealthKit 能力未开启）。请在引导页授权，并确保本次构建已开启 HealthKit。"
+          ? "Unable to read Apple Health step count (permission not granted or HealthKit not enabled). Please authorize in onboarding and ensure HealthKit is enabled for this build."
           : msg
       );
     } finally {
@@ -178,7 +186,7 @@ export default function StepStreakCard() {
       <Pressable style={styles.header} onPress={() => setExpanded((v) => !v)}>
         <View style={styles.headerLeft}>
           <Text style={styles.fire}>🔥</Text>
-          <Text style={styles.title}>{streak}天连胜</Text>
+          <Text style={styles.title}>{streak} Day Streak</Text>
         </View>
         <Text style={styles.chevron}>{expanded ? "⌃" : "⌄"}</Text>
       </Pressable>
@@ -190,7 +198,7 @@ export default function StepStreakCard() {
           {loading ? (
             <View style={styles.centerBox}>
               <ActivityIndicator />
-              <Text style={styles.helperText}>正在读取步数...</Text>
+              <Text style={styles.helperText}>Loading step count...</Text>
             </View>
           ) : error ? (
             <View style={styles.centerBox}>

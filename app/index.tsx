@@ -1,7 +1,7 @@
 import { Redirect } from "expo-router";
 
 /**
- * Root route: redirects to landing as the app home.
+ * 根页面：重新定向到landing页面作为首页.
  */
 export default function Index() {
   return <Redirect href="/landing" />;

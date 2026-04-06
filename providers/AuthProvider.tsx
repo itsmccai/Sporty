@@ -12,10 +12,7 @@ const AuthContext = createContext<AuthContextValue>({
   loading: true,
 });
 
-/**
- * 认证提供者：监听 Firebase Auth 状态，向子组件提供当前 user 与 loading
- * 可用于保护 (tabs) 等需登录才能访问的页面
- */
+/** Listens to Firebase auth and exposes `user` + `loading` to children. */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);

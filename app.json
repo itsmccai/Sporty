@@ -8,10 +8,12 @@
     "scheme": "sporty",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-    "platforms": ["ios"],
+    "platforms": [
+      "ios"
+    ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.sporty.app"
+      "bundleIdentifier": "com.campusdeai.sporty"
     },
     "android": {
       "adaptiveIcon": {
@@ -47,7 +49,15 @@
           "healthShareUsageDescription": "Sporty uses your health data to track workouts, steps, and activity for matching and insights.",
           "healthUpdateUsageDescription": "Sporty can save your workouts and activity to the Health app."
         }
-      ]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Sporty needs access to your photo library to add profile photos.",
+          "cameraPermission": "Sporty can use the camera to take profile photos."
+        }
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true,
