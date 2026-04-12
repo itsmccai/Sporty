@@ -1,96 +1,52 @@
 import { ChatRoom } from "@/app/components/ChatRoom";
-import { db } from "@/lib/firebase";
 import { chatIdFor } from "@/lib/chatMessages";
-import { getMutualPeerIds } from "@/lib/matchmaking";
-import { useAuth } from "@/providers/AuthProvider";
-import { Stack, router, useLocalSearchParams, useNavigation } from "expo-router";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { auth, db } from "@/lib/firebase";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { doc, getDoc } from "firebase/firestore";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 export default function PeerChatScreen() {
+  // 1. 获取 URL 里的参数
   const { peerId } = useLocalSearchParams<{ peerId: string }>();
-  const { user } = useAuth();
-  const navigation = useNavigation();
+  const uid = auth.currentUser?.uid;
+  
   const [title, setTitle] = useState("Chat");
-  const [mutualOk, setMutualOk] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const resolvedPeerId = Array.isArray(peerId) ? peerId[0] : peerId;
-  const chatId =
-    user && resolvedPeerId ? chatIdFor(user.uid, resolvedPeerId) : "";
+  // 2. 生成唯一的聊天 ID (由两个用户的 UID 组合而成)
+  const chatId = uid && peerId ? chatIdFor(uid, peerId) : "";
 
+  // 3. 查一下对方的名字，用来显示在顶部标题栏
   useEffect(() => {
-    if (!resolvedPeerId || !user) {
-      setMutualOk(false);
-      return;
-    }
-    let cancelled = false;
-    getMutualPeerIds(user.uid).then((mutual) => {
-      if (!cancelled) setMutualOk(mutual.has(resolvedPeerId));
+    if (!peerId) return;
+    
+    getDoc(doc(db, "users", peerId)).then((snap) => {
+      const data = snap.data();
+      if (data) {
+        setTitle(data.nickname || "User");
+      }
+      setLoading(false);
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [resolvedPeerId, user]);
+  }, [peerId]);
 
-  useEffect(() => {
-    const id = resolvedPeerId;
-    if (!id || mutualOk !== true) return;
-
-    getDoc(doc(db, "users", id)).then((snap) => {
-      const ud = snap.data() as Record<string, unknown> | undefined;
-      const name =
-        typeof ud?.nickname === "string" && ud.nickname.trim()
-          ? ud.nickname.trim()
-          : typeof ud?.email === "string"
-            ? ud.email.split("@")[0]
-            : id.slice(0, 8);
-      setTitle(name);
-    });
-  }, [resolvedPeerId, mutualOk]);
-
-  useEffect(() => {
-    navigation.setOptions({ title });
-  }, [navigation, title]);
-
-  if (mutualOk === null) {
-    return (
-      <View style={[styles.screen, styles.centered]}>
-        <Stack.Screen options={{ title: "Chat" }} />
-        <ActivityIndicator />
-      </View>
-    );
-  }
-
-  if (mutualOk === false || !chatId) {
-    return (
-      <View style={[styles.screen, styles.centered, styles.gate]}>
-        <Stack.Screen options={{ title: "Chat" }} />
-        <Text style={styles.gateTitle}>Not a mutual match</Text>
-        <Text style={styles.gateBody}>
-          只有互相喜欢的人可以私聊。去 Match 滑卡互相喜欢吧。
-        </Text>
-        <Pressable style={styles.gateBtn} onPress={() => router.back()}>
-          <Text style={styles.gateBtnText}>Go back</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  // 加载中转圈圈
+  if (loading) return <ActivityIndicator style={{ marginTop: 50 }} />;
 
   return (
     <View style={styles.screen}>
-      <Stack.Screen options={{ title }} />
-      <ChatRoom chatId={chatId} />
+      {/* 动态设置页面顶部的名字 */}
+      <Stack.Screen options={{ title: title }} />
+      
+      {/* 渲染聊天房间，传入 chatId 即可 */}
+      {chatId ? <ChatRoom chatId={chatId} /> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#ECE5DD" },
-  centered: { justifyContent: "center", alignItems: "center" },
-  gate: { paddingHorizontal: 28 },
-  gateTitle: { fontSize: 18, fontWeight: "700", color: "#111", marginBottom: 10, textAlign: "center" },
-  gateBody: { fontSize: 15, color: "#6b7280", textAlign: "center", lineHeight: 22, marginBottom: 20 },
-  gateBtn: { backgroundColor: "#9d2235", paddingHorizontal: 20, paddingVertical: 12, borderRadius: 10 },
-  gateBtnText: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  screen: { 
+    flex: 1, 
+    backgroundColor: "#F5F5F5" 
+  }
 });

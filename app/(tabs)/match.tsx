@@ -1,261 +1,270 @@
-import { db } from "@/lib/firebase";
-import { recordSwipe } from "@/lib/matchmaking";
-import { useAuth } from "@/providers/AuthProvider";
 import { Image } from "expo-image";
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  where,
-} from "firebase/firestore";
-import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Dimensions,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, Dimensions, StyleSheet, TouchableOpacity, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Chip, Text } from "react-native-paper";
-import Animated, {
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from "react-native-reanimated";
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-const { width, height } = Dimensions.get("window");
-const CARD_WIDTH = width - 48;
-const CARD_HEIGHT = Math.min(height * 0.56, 440);
-const SWIPE_LIMIT = width * 0.28;
+// Firebase 相关
+import { auth, db } from "@/lib/firebase";
+import { recordSwipe } from "@/lib/matchmaking";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 
-export default function MatchTab() {
+//ref： https://www.youtube.com/watch?v=m3KqkvqfI48
+//pan： https://www.youtube.com/watch?v=xPbRsca_l7c
+
+const { width } = Dimensions.get("window");
+const CARD_WIDTH = width - 40;
+const CARD_HEIGHT = 450;
+const SWIPE_LIMIT = width * 0.3;
+
+export default function MatchTab() 
+{
   const insets = useSafeAreaInsets();
-  const { user, loading: authLoading } = useAuth();
-
   const [profiles, setProfiles] = useState<any[]>([]);
-  const [showList, setShowList] = useState<any[]>([]);
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
-  const loadProfiles = async () => {
-    if (!user) {
-      setProfiles([]);
-      setShowList([]);
-      setLoading(false);
+  // 把没滑过的人全拿回来
+  const loadProfiles = async () => 
+  {
+    const currentUser = auth.currentUser;
+    if (currentUser == null) 
+    {
       return;
     }
 
     setLoading(true);
-    setError("");
+    try 
+    {
+      // 1. 获取我自己滑过的人的 ID 列表
+      const mySnap = await getDoc(doc(db, "users", currentUser.uid));
+      let swipedUserIds = [];
+      if (mySnap.exists()) 
+      {
+        const myData = mySnap.data();
+        if (myData.swipedUserIds) 
+        {
+          swipedUserIds = myData.swipedUserIds;
+        }
+      }
 
-    try {
-      const mySnap = await getDoc(doc(db, "users", user.uid));
-      const swipedUserIds = mySnap.data()?.swipedUserIds || [];
-
-      const q = query(
-        collection(db, "users"),
-        where("onboardingCompleted", "==", true)
-      );
+      // 2. 查询所有已经完成注册的用户
+      const q = query(collection(db, "users"), where("onboardingCompleted", "==", true));
       const snap = await getDocs(q);
-
-      const arr: any[] = [];
-
+  
+      const list: any[] = [];
+      
+      // 3. 遍历所有找到的用户资料
       snap.forEach((docSnap) => {
         const data = docSnap.data();
+        const userId = docSnap.id;
 
-        if (docSnap.id === user.uid) return;
-        if (swipedUserIds.includes(docSnap.id)) return;
-        if (!data.photoUrls || !data.photoUrls[0]) return;
+        // 用第一张当封面
+        let primaryPhoto = null;
+        primaryPhoto = data.photoUrls[0];
 
-        let age = null;
-        if (data.birthday) {
-          const birth = new Date(data.birthday);
-          const now = new Date();
-          age = now.getFullYear() - birth.getFullYear();
+        // filter
+        // non self
+        if (userId != currentUser.uid) 
+        {
+          // 之前没滑过这个人 index -1 is not in this list
+          if (swipedUserIds.indexOf(userId) == -1) 
+          {
+            if (primaryPhoto != null) 
+            {
+              
+              // 计算年龄
+              let age = "0";
+              if (data.birthday) {
+                const now = new Date();
+                const birth = new Date(data.birthday);
+                age = (now.getFullYear() - birth.getFullYear()).toString();
+              }
 
-          if (
-            now.getMonth() < birth.getMonth() ||
-            (now.getMonth() === birth.getMonth() &&
-              now.getDate() < birth.getDate())
-          ) {
-            age--;
+              // 把整理好的资料塞进列表
+              list.push(
+              {
+                id: userId,
+                nickname: data.nickname || "陌生人",
+                gender: data.gender || "male",
+                photoUrl: primaryPhoto,
+                age: age,
+              });
+            }
           }
         }
-
-        arr.push({
-          id: docSnap.id,
-          nickname: data.nickname || "User",
-          gender: data.gender === "female" ? "female" : "male",
-          age,
-          photoUrl: data.photoUrls[0],
-          height: data.height,
-          weight: data.weight,
-        });
       });
 
-      setProfiles(arr);
-    } catch (e: any) {
-      setError(e.message || "Failed to load profiles");
-      setProfiles([]);
-    } finally {
+      setProfiles(list);
+    } 
+    catch (e) 
+    {
+      console.log("load failed:", e);
+    } 
+    finally 
+    {
       setLoading(false);
     }
   };
 
-  useEffect(() => {
-    if (!authLoading) {
-      loadProfiles();
+  // 页面第一次加载
+  useEffect(() => 
+  {
+    loadProfiles();
+  }, []);
+
+  // 根据filter文字来进行筛选
+  let displayList: any[] = [];
+  if (filter == "all") 
+  {
+    displayList = profiles;
+  } 
+  else 
+  {
+    for (let i = 0; i < profiles.length; i++) 
+    {
+      const p = profiles[i];
+      if (p.gender == filter) 
+      {
+        displayList.push(p);
+      }
     }
-  }, [authLoading]);
-
-  useEffect(() => {
-    let arr = [...profiles];
-
-    if (filter !== "all") {
-      arr = arr.filter((item) => item.gender === filter);
-    }
-
-    setShowList(arr);
-  }, [profiles, filter]);
-
-  const topProfile = showList[0];
-
-  if (authLoading) {
-    return (
-      <View style={[styles.screen, styles.center, { paddingTop: insets.top }]}>
-        <ActivityIndicator />
-      </View>
-    );
   }
 
-  if (!user) {
-    return (
-      <View style={[styles.screen, styles.center, { paddingTop: insets.top }]}>
-        <Text>Sign in to see matches.</Text>
-      </View>
-    );
+  // 永远只看列表里的第一张卡片
+  const currentTop = displayList[0];
+
+  // 处理滑动动作
+  const handleSwipe = async (direction: "left" | "right") => 
+  {
+    if (currentTop == null) return;
+    const targetId = currentTop.id;
+
+    // 从本地 profiles 删掉这个card
+
+    const newList = [];
+    for (let j = 0; j < profiles.length; j++) 
+    {
+      if (profiles[j].id != targetId) 
+      {
+        newList.push(profiles[j]);
+      }
+    }
+    setProfiles(newList);
+
+    // 后台记录滑卡结果，不需要等它返回，直接让用户滑下一张
+    try 
+    {
+      await recordSwipe(auth.currentUser!.uid, targetId, direction);
+    } 
+    catch (e) 
+    {
+      console.log("后台记录失败:", e);
+    }
+  };
+
+  if (loading) {
+    return <ActivityIndicator style={{ flex: 1 }} />;
   }
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
-      <Text variant="headlineSmall" style={styles.title}>
-        Match
-      </Text>
-      <Text style={styles.subTitle}>Swipe left to skip, right to like</Text>
-
-      <View style={styles.chips}>
-        <Chip selected={filter === "all"} onPress={() => setFilter("all")}>
-          All
-        </Chip>
-        <Chip selected={filter === "male"} onPress={() => setFilter("male")}>
-          Men
-        </Chip>
-        <Chip
-          selected={filter === "female"}
-          onPress={() => setFilter("female")}
-        >
-          Women
-        </Chip>
+    <View style={[styles.screen, { paddingTop: insets.top + 20 }]}>
+      <View style={{ paddingHorizontal: 20 }}>
+        <Text style={styles.title}>Find</Text>
+        
+        {/* gender filter */}
+        <View style={styles.filterBar}>
+          {['all', 'male', 'female'].map((type) => 
+          {
+            const isSelected = filter == type;
+            return (
+              <Chip
+                key={type}
+                selected={isSelected}
+                onPress={() => setFilter(type)}
+                style={[styles.chip, isSelected && styles.activeChip]}
+                textStyle={{ color: isSelected ? '#fff' : '#666' }}
+              >
+                {type == 'all' ? 'All' : type == 'male' ? 'Male' : 'Female'}
+              </Chip>
+            );
+          })}
+        </View>
       </View>
 
       <View style={styles.cardArea}>
-        {loading ? (
-          <ActivityIndicator size="large" />
-        ) : error ? (
-          <View style={styles.center}>
-            <Text style={styles.error}>{error}</Text>
-            <Pressable style={styles.reloadBtn} onPress={loadProfiles}>
-              <Text style={styles.reloadText}>Retry</Text>
-            </Pressable>
-          </View>
-        ) : !topProfile ? (
-          <View style={styles.center}>
-            <Text>No more users</Text>
-            <Pressable style={styles.reloadBtn} onPress={loadProfiles}>
-              <Text style={styles.reloadText}>Refresh</Text>
-            </Pressable>
-          </View>
-        ) : (
+        {currentTop ? (
           <StudentSwipeCard
-            profile={topProfile}
-            onSwipe={async (direction) => {
-              try {
-                await recordSwipe(user.uid, topProfile.id, direction);
-              } catch {}
-
-              setShowList((prev) => prev.slice(1));
-            }}
+            key={currentTop.id} 
+            profile={currentTop}
+            onSwipe={handleSwipe}
           />
+        ) : (
+          <View style={styles.empty}>
+            <Text style={{ color: '#999' }}>No One Nearby</Text>
+            <TouchableOpacity onPress={loadProfiles} style={styles.refreshBtn}>
+              <Text style={{ color: '#fff' }}>Find Again</Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
     </View>
   );
 }
 
-function StudentSwipeCard({
-  profile,
-  onSwipe,
-}: {
-  profile: any;
-  onSwipe: (direction: "left" | "right") => void;
-}) {
-  const translateX = useSharedValue(0);
-  const translateY = useSharedValue(0);
+// card component
+function StudentSwipeCard({ profile, onSwipe }: { profile: any, onSwipe: (d: any) => void }) 
+{
+  //初始位置 xy 为 0，0
+  const x = useSharedValue(0);
+  const y = useSharedValue(0);
 
-  const animatedStyle = useAnimatedStyle(() => {
+  const cardStyle = useAnimatedStyle(() => 
+  {
     return {
       transform: [
-        { translateX: translateX.value },
-        { translateY: translateY.value },
-        { rotate: `${translateX.value / 20}deg` },
-      ],
+        { translateX: x.value },
+        { translateY: y.value },
+        { rotate: (x.value / width) * 15 + "deg" } // 旋转效果
+      ]
     };
   });
 
-  const pan = Gesture.Pan()
-    .onUpdate((e) => {
-      translateX.value = e.translationX;
-      translateY.value = e.translationY * 0.3;
+  const gesture = Gesture.Pan()
+    .onUpdate((e) => 
+    {
+      x.value = e.translationX;
+      y.value = e.translationY * 0.2; // 上下移动加点阻尼
     })
-    .onEnd(() => {
-      if (translateX.value > SWIPE_LIMIT) {
+    .onEnd(() => 
+    {
+      // 超过阈值就滑走
+      //记录left 和 right
+      if (x.value > SWIPE_LIMIT) 
+      {
         runOnJS(onSwipe)("right");
-      } else if (translateX.value < -SWIPE_LIMIT) {
+      } 
+      else if (x.value < -SWIPE_LIMIT) 
+      {
         runOnJS(onSwipe)("left");
-      } else {
-        translateX.value = withSpring(0);
-        translateY.value = withSpring(0);
+      } 
+      else 
+      {
+        // 没超过就弹回原位
+        x.value = withSpring(0);
+        y.value = withSpring(0);
       }
     });
 
   return (
-    <GestureDetector gesture={pan}>
-      <Animated.View style={[styles.card, animatedStyle]}>
-        <Image
-          source={{ uri: profile.photoUrl }}
-          style={styles.photo}
-          contentFit="cover"
-        />
-        <View style={styles.infoBox}>
-          <Text variant="titleLarge" style={styles.name}>
-            {profile.nickname}
-            {profile.age ? `, ${profile.age}` : ""}
-          </Text>
-          <Text style={styles.gender}>
-            {profile.gender === "male" ? "Male" : "Female"}
-          </Text>
-          {(profile.height || profile.weight) && (
-            <Text style={styles.detail}>
-              {profile.height ? `${profile.height} cm ` : ""}
-              {profile.weight ? `${profile.weight} kg` : ""}
-            </Text>
-          )}
+    <GestureDetector gesture={gesture}>
+      <Animated.View style={[styles.card, cardStyle]}>
+        <Image source={{ uri: profile.photoUrl }} style={styles.image} contentFit="cover" />
+        <View style={styles.info}>
+          <Text style={styles.name}>{profile.nickname}, {profile.age}</Text>
+          <Text style={styles.genderTag}>{profile.gender == 'male' ? '♂ Male' : '♀ Female'}</Text>
         </View>
       </Animated.View>
     </GestureDetector>
@@ -263,72 +272,33 @@ function StudentSwipeCard({
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: "#FAFAFB",
-    paddingHorizontal: 16,
-  },
-  center: {
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  title: {
-    fontWeight: "800",
-    marginBottom: 4,
-  },
-  subTitle: {
-    color: "#666",
-    marginBottom: 12,
-  },
-  chips: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 14,
-  },
-  cardArea: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  screen: { flex: 1, backgroundColor: "#fff" },
+  title: { fontSize: 28, fontWeight: "bold", marginBottom: 15 },
+  filterBar: { flexDirection: "row", gap: 10, marginBottom: 20 },
+  chip: { backgroundColor: "#f0f0f0", borderRadius: 20 },
+  activeChip: { backgroundColor: "#9D2235" },
+  cardArea: { flex: 1, alignItems: "center", justifyContent: "center" },
   card: {
     width: CARD_WIDTH,
     height: CARD_HEIGHT,
     backgroundColor: "#fff",
-    borderRadius: 18,
+    borderRadius: 20,
+    elevation: 5,
+    shadowColor: "#000",
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
     overflow: "hidden",
   },
-  photo: {
-    width: "100%",
-    height: "78%",
-  },
-  infoBox: {
-    padding: 16,
-  },
-  name: {
-    fontWeight: "800",
-  },
-  gender: {
-    marginTop: 4,
-    color: "#9D2235",
-    fontWeight: "700",
-  },
-  detail: {
-    marginTop: 8,
-    color: "#666",
-  },
-  error: {
-    color: "red",
-    marginBottom: 12,
-  },
-  reloadBtn: {
+  image: { width: "100%", height: "80%" },
+  info: { padding: 15 },
+  name: { fontSize: 22, fontWeight: "bold" },
+  genderTag: { color: "#9D2235", marginTop: 5, fontWeight: "600" },
+  empty: { alignItems: "center" },
+  refreshBtn: {
+    marginTop: 15,
     backgroundColor: "#9D2235",
-    paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 10,
-    marginTop: 12,
-  },
-  reloadText: {
-    color: "#fff",
-    fontWeight: "700",
-  },
+    paddingHorizontal: 25,
+    borderRadius: 12,
+  }
 });

@@ -1,216 +1,150 @@
-import { db } from "@/lib/firebase";
-import { getMutualPeerIds } from "@/lib/matchmaking";
-import { useAuth } from "@/providers/AuthProvider";
+import { auth, db } from "@/lib/firebase";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
-import { Text } from "react-native-paper";
 import { collection, doc, getDoc, onSnapshot, query, where } from "firebase/firestore";
-
-type ChatRowDm = {
-  kind: "dm";
-  chatId: string;
-  peerId: string;
-  title: string;
-  photoUrl: string | null;
-  updatedAt: Date | null;
-};
-
-type ChatRowActivity = {
-  kind: "activity";
-  chatId: string;
-  activityId: string;
-  title: string;
-  updatedAt: Date | null;
-};
-
-type ChatRow = ChatRowDm | ChatRowActivity;
-
-const ROW_BG = "#fff";
-const SEP = "#e5e5ea";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-native";
+import { Text } from "react-native-paper";
 
 export default function ChatListScreen() {
-  const { user } = useAuth();
+  // 路由 
   const router = useRouter();
-  const [rows, setRows] = useState<ChatRow[]>([]);
+  // 聊天信息
+  const [chats, setChats] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const uid = auth.currentUser?.uid;
 
-  useEffect(() => {
-    if (!user) {
-      setRows([]);
-      setLoading(false);
-      return;
-    }
+  useEffect(() => 
+    {
+    if (!uid) return;
 
-    const q = query(collection(db, "chats"), where("participants", "array-contains", user.uid));
-    const unsub = onSnapshot(
-      q,
-      async (snap) => {
-        const mutual = await getMutualPeerIds(user.uid);
-        const next: ChatRow[] = [];
-
-        for (const d of snap.docs) {
-          const data = d.data();
-          const parts = data.participants as string[] | undefined;
-          if (!parts?.length || !parts.includes(user.uid)) continue;
-
-          if (data.chatType === "activity") {
-            const activityId =
-              typeof data.activityId === "string" ? data.activityId : "";
-            if (!activityId) continue;
-            const title =
-              typeof data.activityTitle === "string" && data.activityTitle.trim()
-                ? data.activityTitle.trim()
-                : "Activity";
-            const ts = data.updatedAt;
-            const updatedAt =
-              ts && typeof ts.toDate === "function" ? ts.toDate() : null;
-            next.push({
-              kind: "activity",
-              chatId: d.id,
-              activityId,
-              title,
-              updatedAt,
-            });
-            continue;
-          }
-
-          if (parts.length !== 2) continue;
-          const other = parts.find((p) => p !== user.uid);
-          if (!other || !mutual.has(other)) continue;
-
-          const uSnap = await getDoc(doc(db, "users", other));
-          const ud = uSnap.data() as Record<string, unknown> | undefined;
-          const nickname =
-            typeof ud?.nickname === "string" && ud.nickname.trim()
-              ? ud.nickname.trim()
-              : typeof ud?.email === "string"
-                ? ud.email.split("@")[0]
-                : other.slice(0, 8);
-          const urls = ud?.photoUrls;
-          const photoUrl =
-            Array.isArray(urls) && typeof urls[0] === "string" ? urls[0] : null;
-          const ts = data.updatedAt;
-          const updatedAt =
-            ts && typeof ts.toDate === "function" ? ts.toDate() : null;
-          next.push({
-            kind: "dm",
-            chatId: d.id,
-            peerId: other,
-            title: nickname,
-            photoUrl,
-            updatedAt,
-          });
-        }
-
-        next.sort(
-          (a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0)
-        );
-        setRows(next);
-        setLoading(false);
-      },
-      () => {
-        setLoading(false);
-      }
+    const q = query(
+      collection(db, "chats"),
+      where("participants", "array-contains", uid)
     );
 
-    return () => unsub();
-  }, [user]);
+    const unsub = onSnapshot(q, async (snap) => 
+      {
+      // 获取所有聊天信息
+      const rawChats = snap.docs.map(d => 
+        {
+        // 获取聊天信息
+        const data = d.data();
+        return {
+          id: d.id,
+          chatType: data.chatType,
+          participants: data.participants,
+          activityId: data.activityId,
+          activityTitle: data.activityTitle,
+          photoUrl: data.photoUrl,
+          updatedAt: data.updatedAt
+        };
+      });
+      
+      // 更新私聊信息
+      const updatedChats = await Promise.all(rawChats.map(async (chat: any) => 
+        {
+          // 如果是活动聊天，则返回聊天信息
+        if (chat.chatType === "activity") { return chat; }
+        // 获取对方 ID
+        const peerId = chat.participants.find((p: string) => p !== uid);
+        // 如果对方 ID 不存在，则返回聊天信息
+        if (!peerId) { return chat; }
+        // 获取对方信息
+        const uSnap = await getDoc(doc(db, "users", peerId));
+        // 如果对方信息存在
+        if (uSnap.exists()) 
+        {
+          // 获取对方信息
+          const ud = uSnap.data();
+          return {
+            id: chat.id,
+            chatType: chat.chatType,
+            participants: chat.participants,
+            updatedAt: chat.updatedAt,
+            peerId: peerId,
+            displayTitle: ud.nickname || "User",
+            displayPhoto: ud.photoUrl || (ud.photoUrls && ud.photoUrls[0]) || null
+          };
+        }
+        return chat;
+      }));
 
-  const renderAvatar = (uri: string | null, fallback: string) => (
-    <View style={styles.avatarWrap}>
-      {uri ? (
-        <Image source={{ uri }} style={styles.avatarImg} contentFit="cover" />
-      ) : (
-        <Text style={styles.avatarLetter}>{fallback.charAt(0).toUpperCase()}</Text>
-      )}
-    </View>
-  );
+      // 按时间排序
+      updatedChats.sort((a: any, b: any) => 
+      {
+        // 获取时间
+        const timeA = a.updatedAt?.seconds || 0;
+        const timeB = b.updatedAt?.seconds || 0;
+        // 按时间排序
+        return timeB - timeA;
+      });
+      // 设置聊天信息
+      setChats(updatedChats);
+      setLoading(false);
+    });
 
-  return (
-    <View style={styles.screen}>
-      <Pressable
-        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-        onPress={() => router.push("/(tabs)/chat/leaderboard")}
-      >
-        {renderAvatar(null, "步")}
-        <View style={styles.rowBody}>
-          <View style={styles.rowTop}>
-            <Text style={styles.rowTitle} numberOfLines={1}>
-              步数排行榜
+    return unsub;
+  }, [uid]);
+  // 渲染聊天信息
+  const renderItem = ({ item }: { item: any }) => 
+    {
+    // 是否是活动聊天
+    const isActivity = item.chatType === "activity";
+    // 获取标题
+    const title = isActivity ? item.activityTitle : item.displayTitle;
+    // 获取照片
+    const photo = isActivity ? item.photoUrl : item.displayPhoto;
+    // 获取目标路径
+    const targetPath = isActivity 
+      ? `/(tabs)/chat/activity/${item.activityId}` // 活动聊天
+      : `/(tabs)/chat/${item.peerId}`; // 私聊聊天
+    // 返回聊天信息
+    return (
+      // 点击聊天信息
+      <Pressable style={styles.chatRow} onPress={() => router.push(targetPath as any)}>
+        <View style={[styles.avatar, isActivity && styles.activityAvatar]}>
+          {photo ? (
+            <Image source={{ uri: photo }} style={styles.img} />
+          ) : (
+            <Text style={styles.avatarText}>{title ? title.charAt(0).toUpperCase() : "?"}</Text>
+          )}
+        </View>
+
+        <View style={styles.info}>
+          <Text style={styles.title} numberOfLines={1}>
+            {title || "Chat"}
             </Text>
-          </View>
-          <Text style={styles.rowSub} numberOfLines={1}>
-            查看互滑匹配好友今日步数
+          <Text style={styles.subText} numberOfLines={1}>
+            {isActivity ? "Activity Group" : "Private Chat"}
           </Text>
         </View>
       </Pressable>
-      <View style={styles.sep} />
+    );
+  };
+
+  return (
+    <View style={styles.screen}>
+      <Pressable style={styles.chatRow} onPress={() => router.push("/(tabs)/chat/leaderboard")}>
+        <View style={[styles.avatar, { backgroundColor: '#9d2235' }]}>
+          <Text style={styles.avatarText}>🔥</Text>
+        </View>
+        <View style={styles.info}>
+          <Text style={styles.title}>Step Leaderboard</Text>
+          <Text style={styles.subText}>See how many steps your friends walked</Text>
+        </View>
+      </Pressable>
+
+      <View style={styles.line} />
 
       {loading ? (
-        <ActivityIndicator style={styles.loader} />
+        <ActivityIndicator style={{ marginTop: 20 }} />
       ) : (
         <FlatList
-          data={rows}
-          keyExtractor={(item) => item.chatId}
-          keyboardShouldPersistTaps="handled"
-          renderItem={({ item }) => {
-            if (item.kind === "activity") {
-              return (
-                <Pressable
-                  style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                  onPress={() =>
-                    router.push(`/(tabs)/chat/activity/${item.activityId}` as never)
-                  }
-                >
-                  {renderAvatar(null, "活")}
-                  <View style={styles.rowBody}>
-                    <View style={styles.rowTop}>
-                      <Text style={styles.rowTitle} numberOfLines={1}>
-                        {item.title}
-                      </Text>
-                    </View>
-                    <Text style={styles.rowSub} numberOfLines={1}>
-                      Activity group · 参加者のみ
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            }
-            return (
-              <Pressable
-                style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                onPress={() => router.push(`/(tabs)/chat/${item.peerId}` as never)}
-              >
-                {renderAvatar(item.photoUrl, item.title)}
-                <View style={styles.rowBody}>
-                  <View style={styles.rowTop}>
-                    <Text style={styles.rowTitle} numberOfLines={1}>
-                      {item.title}
-                    </Text>
-                  </View>
-                  <Text style={styles.rowSub} numberOfLines={1}>
-                    Mutual match · 私聊
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          }}
-          ItemSeparatorComponent={() => <View style={styles.hairline} />}
-          ListEmptyComponent={
-            !loading ? (
-              <Text style={styles.empty}>
-                暂无会话。在 Match 里互赞可私聊；参加活动后可进活动群聊。
-              </Text>
-            ) : null
-          }
+          data={chats}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          ListEmptyComponent={<Text style={styles.empty}>No messages yet.</Text>}
         />
       )}
     </View>
@@ -218,33 +152,15 @@ export default function ChatListScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#f2f2f7" },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    backgroundColor: ROW_BG,
-    minHeight: 72,
-  },
-  rowPressed: { backgroundColor: "#e8e8ed" },
-  sep: { height: StyleSheet.hairlineWidth, backgroundColor: SEP },
-  hairline: { height: StyleSheet.hairlineWidth, backgroundColor: SEP, marginLeft: 88 },
-  avatarWrap: {
-    width: 52,
-    height: 52,
-    borderRadius: 6,
-    backgroundColor: "#07c160",
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarImg: { width: "100%", height: "100%" },
-  avatarLetter: { color: "#fff", fontSize: 22, fontWeight: "700" },
-  rowBody: { flex: 1, marginLeft: 12, justifyContent: "center" },
-  rowTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  rowTitle: { fontSize: 17, fontWeight: "600", color: "#000", flex: 1 },
-  rowSub: { fontSize: 14, color: "#8e8e93", marginTop: 4 },
-  loader: { marginTop: 24 },
-  empty: { textAlign: "center", color: "#8e8e93", marginTop: 32, paddingHorizontal: 32 },
+  screen: { flex: 1, backgroundColor: "#fff" },
+  chatRow: { flexDirection: "row", padding: 15, alignItems: "center", borderBottomWidth: 0.5, borderColor: "#eee" },
+  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: "#E0E0E0", justifyContent: "center", alignItems: "center", overflow: 'hidden' },
+  activityAvatar: { borderRadius: 12, backgroundColor: "#10aeff" },
+  img: { width: "100%", height: "100%" },
+  avatarText: { color: "#fff", fontSize: 20, fontWeight: "bold" },
+  info: { marginLeft: 15, flex: 1 },
+  title: { fontSize: 17, fontWeight: "600", color: "#000" },
+  subText: { fontSize: 14, color: "#888", marginTop: 4 },
+  line: { height: 8, backgroundColor: "#f2f2f7" },
+  empty: { textAlign: "center", marginTop: 40, color: "#999" }
 });

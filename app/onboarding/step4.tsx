@@ -1,297 +1,174 @@
 import { auth, db } from "@/lib/firebase";
-import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
 import { doc, updateDoc } from "firebase/firestore";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  ScrollView,
+  Alert,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   StyleSheet,
+  TextInput,
   TouchableOpacity,
-  View,
+  TouchableWithoutFeedback,
+  View
 } from "react-native";
-import { Button, Surface, Text } from "react-native-paper";
-
-const ITEM_HEIGHT = 44;
-const PICKER_HEIGHT = ITEM_HEIGHT * 5;
-
-const HEIGHT_LIST = Array.from({ length: 151 }, (_, i) => 100 + i);
-const WEIGHT_LIST = Array.from({ length: 171 }, (_, i) => 30 + i);
-
-const RED = "#9D2235";
-const DARK = "#1F2937";
-const GRAY = "#6B7280";
-
-function WheelPicker(
-  {
-  data,
-  value,
-  onChange,
-}: 
-{
-  data: number[];
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  const scrollRef = useRef<ScrollView>(null);
-
-  useEffect(() => {
-    const index = data.findIndex((item) => item === value);
-    const y = (index < 0 ? 0 : index) * ITEM_HEIGHT;
-
-    const timer = setTimeout(() => {
-      scrollRef.current?.scrollTo({ y, animated: false });
-    }, 0);
-
-    return () => clearTimeout(timer);
-  }, [data, value]);
-
-  const handleScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => 
-    {
-    const y = e.nativeEvent.contentOffset.y;
-    const index = Math.round(y / ITEM_HEIGHT);
-    const safeIndex = Math.max(0, Math.min(index, data.length - 1));
-    onChange(data[safeIndex]);
-  };
-
-  return (
-    <View style={styles.pickerBox}>
-      <View style={styles.centerBox} pointerEvents="none" />
-      <ScrollView
-        ref={scrollRef}
-        showsVerticalScrollIndicator={false}
-        snapToInterval={ITEM_HEIGHT}
-        decelerationRate="fast"
-        bounces={false}
-        onMomentumScrollEnd={handleScrollEnd}
-        contentContainerStyle={styles.pickerContent}
-      >
-        {data.map((item) => (
-          <View key={item} style={styles.pickerItem}>
-            <Text style={item === value ? styles.selectedText : styles.normalText}>
-              {item}
-            </Text>
-          </View>
-        ))}
-      </ScrollView>
-    </View>
-  );
-}
+import { Button, Text } from "react-native-paper";
 
 export default function OnboardingStep4() {
-  const params = useLocalSearchParams<{
-    gender: string;
-    year: string;
-    month: string;
-    day: string;
-  }>();
+  const params = useLocalSearchParams();
 
-  const [height, setHeight] = useState(175);
-  const [weight, setWeight] = useState(70);
+  // 默认值
+  const [height, setHeight] = useState("170");
+  const [weight, setWeight] = useState("65");
   const [loading, setLoading] = useState(false);
 
   const handleContinue = async () => {
     const user = auth.currentUser;
+    if (!user) return router.replace("/landing");
 
-    if (!user) {
-      router.replace("/landing");
+    // 手动输入check
+    const h = parseInt(height);
+    const w = parseInt(weight);
+    if (isNaN(h) || h < 50 || h > 250 || isNaN(w) || w < 20) {
+      Alert.alert("数值好像不对", "请检查一下身高体重是否填错了");
       return;
     }
 
     setLoading(true);
-
     try {
+      // 生日逻辑
       const birthday = new Date(
-        parseInt(params.year || "2000", 10),
-        parseInt(params.month || "1", 10) - 1,
-        parseInt(params.day || "1", 10)
+        Number(params.year),
+        Number(params.month) - 1,
+        Number(params.day)
       ).toISOString();
 
       await updateDoc(doc(db, "users", user.uid), {
-        gender: params.gender || "male",
-        birthday: birthday,
-        height: height,
-        weight: weight,
+        gender: params.gender || "other",
+        birthday,
+        height: h,
+        weight: w,
       });
 
       router.push("./step5");
-    } catch (error) {
-      alert("Failed to save.");
+    } catch (e) {
+      Alert.alert("抱歉", "保存失败了，请重试");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={styles.screen}>
-      <LinearGradient
-        colors={["rgba(157,34,53,0.18)", "rgba(157,34,53,0.05)", "transparent"]}
-        locations={[0, 0.45, 1]}
-        style={styles.topGlow}
-        pointerEvents="none"
-      />
+    <KeyboardAvoidingView 
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      style={styles.screen}
+    >
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        <View style={styles.inner}>
+          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+            <Text style={{fontSize: 20}}>←</Text>
+          </TouchableOpacity>
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Text style={styles.backArrow}>←</Text>
-        </TouchableOpacity>
+          <View style={styles.header}>
+            <Text style={styles.title}>你的身高体重</Text>
+            <Text style={styles.subtitle}>让我们更了解你一些</Text>
+          </View>
 
-        <View style={styles.header}>
-          <Text style={styles.eyebrow}>ALMOST DONE</Text>
-          <Text variant="headlineMedium" style={styles.title}>
-            Your height and weight
-          </Text>
-          <Text style={styles.subtitle}>
-            This helps personalize your experience.
-          </Text>
+          <View style={styles.inputSection}>
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>身高 (cm)</Text>
+              <TextInput
+                style={styles.input}
+                value={height}
+                onChangeText={setHeight}
+                keyboardType="numeric"
+                maxLength={3}
+                placeholder="170"
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>体重 (kg)</Text>
+              <TextInput
+                style={styles.input}
+                value={weight}
+                onChangeText={setWeight}
+                keyboardType="numeric"
+                maxLength={3}
+                placeholder="65"
+              />
+            </View>
+          </View>
+
+          <Button
+            mode="contained"
+            onPress={handleContinue}
+            loading={loading}
+            disabled={loading}
+            style={styles.btn}
+            contentStyle={{ height: 50 }}
+          >
+            下一步
+          </Button>
         </View>
-
-        <Surface style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Height</Text>
-            <Text style={styles.value}>{height} cm</Text>
-          </View>
-
-          <WheelPicker data={HEIGHT_LIST} value={height} onChange={setHeight} />
-        </Surface>
-
-        <Surface style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Weight</Text>
-            <Text style={styles.value}>{weight} kg</Text>
-          </View>
-
-          <WheelPicker data={WEIGHT_LIST} value={weight} onChange={setWeight} />
-        </Surface>
-
-        <Button
-          mode="contained"
-          onPress={handleContinue}
-          loading={loading}
-          disabled={loading}
-          style={styles.continueButton}
-        >
-          Continue
-        </Button>
-      </ScrollView>
-    </View>
+      </TouchableWithoutFeedback>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "#FAFAFB",
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 24,
-    paddingTop: 56,
-    paddingBottom: 40,
-  },
-  topGlow: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 220,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
     backgroundColor: "#fff",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 16,
   },
-  backArrow: {
-    fontSize: 20,
-    color: DARK,
+  inner: {
+    flex: 1,
+    padding: 24,
+    paddingTop: 60,
+  },
+  backBtn: {
+    marginBottom: 30,
+    width: 40,
   },
   header: {
-    marginBottom: 20,
-  },
-  eyebrow: {
-    color: RED,
-    fontSize: 12,
-    fontWeight: "700",
-    marginBottom: 6,
+    marginBottom: 40,
   },
   title: {
-    color: DARK,
-    fontWeight: "700",
-    marginBottom: 6,
+    fontSize: 28,
+    fontWeight: "bold",
+    color: "#1F2937",
   },
   subtitle: {
-    color: GRAY,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  card: {
-    padding: 20,
-    borderRadius: 20,
-    marginBottom: 16,
-    backgroundColor: "#fff",
-  },
-  cardHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 12,
-  },
-  cardTitle: {
-    fontWeight: "700",
-    color: DARK,
-  },
-  value: {
-    fontWeight: "700",
-    color: RED,
-  },
-  pickerBox: {
-    height: PICKER_HEIGHT,
-    borderRadius: 16,
-    backgroundColor: "#F8F9FB",
-    overflow: "hidden",
-  },
-  centerBox: {
-    position: "absolute",
-    top: PICKER_HEIGHT / 2 - ITEM_HEIGHT / 2,
-    left: 8,
-    right: 8,
-    height: ITEM_HEIGHT,
-    borderRadius: 12,
-    backgroundColor: "rgba(157,34,53,0.05)",
-    borderWidth: 1,
-    borderColor: "rgba(157,34,53,0.10)",
-    zIndex: 1,
-  },
-  pickerContent: {
-    paddingVertical: PICKER_HEIGHT / 2 - ITEM_HEIGHT / 2,
-  },
-  pickerItem: {
-    height: ITEM_HEIGHT,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  normalText: {
-    fontSize: 17,
-    color: "#9CA3AF",
-  },
-  selectedText: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: DARK,
-  },
-  continueButton: {
+    fontSize: 15,
+    color: "#6B7280",
     marginTop: 8,
-    borderRadius: 16,
-    backgroundColor: RED,
+  },
+  inputSection: {
+    gap: 25,
+    marginBottom: 40,
+  },
+  inputGroup: {
+    borderBottomWidth: 1,
+    borderBottomColor: "#E5E7EB",
+    paddingBottom: 8,
+  },
+  label: {
+    fontSize: 12,
+    color: "#9D2235",
+    fontWeight: "600",
+    marginBottom: 4,
+  },
+  input: {
+    fontSize: 24,
+    fontWeight: "bold",
+    color: "#1F2937",
+    padding: 0,
+  },
+  btn: {
+    backgroundColor: "#9D2235",
+    borderRadius: 12,
+    marginTop: "auto",
+    marginBottom: 20,
   },
 });

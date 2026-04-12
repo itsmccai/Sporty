@@ -1,174 +1,78 @@
+import { sendChatMessage, subscribeMessages } from "@/lib/chatMessages";
 import { useAuth } from "@/providers/AuthProvider";
-import {
-  type ChatMessage,
-  sendChatMessage,
-  subscribeMessages,
-} from "@/lib/chatMessages";
-import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Text } from "react-native-paper";
 
-const ACCENT = "#9D2235";
-const BG = "#ECE5DD";
-const BUBBLE_MINE = "#DCF8C6";
-const BUBBLE_OTHER = "#fff";
-
-type Props = {
-  chatId: string;
-};
-
-export function ChatRoom({ chatId }: Props) {
-  const insets = useSafeAreaInsets();
+export function ChatRoom({ chatId }: { chatId: string }) 
+{
+  // 用户信息
   const { user } = useAuth();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // 消息列表
+  const [messages, setMessages] = useState<any[]>([]);
+  // 输入框
   const [input, setInput] = useState("");
+  // 加载状态
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
-  const [listenError, setListenError] = useState<string | null>(null);
-  const listRef = useRef<FlatList<ChatMessage>>(null);
 
+  // 监听消息
   useEffect(() => {
-    if (!chatId) {
-      setLoading(false);
-      return;
-    }
-    setListenError(null);
-    const unsub = subscribeMessages(
-      chatId,
-      (list) => {
-        setMessages(list);
-        setLoading(false);
-        setListenError(null);
-      },
-      (err) => {
-        setLoading(false);
-        const msg =
-          err && typeof err === "object" && "message" in err
-            ? String((err as { message: string }).message)
-            : "Failed to load messages";
-        setListenError(msg);
-      }
-    );
-    return () => unsub();
+    if (!chatId) return;
+    
+    return subscribeMessages(chatId, (list) => 
+    {
+      setMessages(list); // 设置消息列表
+      setLoading(false); // 设置加载状态
+    });
   }, [chatId]);
 
-  const onSend = async () => {
-    if (!user || !input.trim() || sending) return;
-    setSending(true);
-    try {
-      await sendChatMessage(chatId, user.uid, input);
-      setInput("");
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Send failed");
-    } finally {
-      setSending(false);
-    }
+  // 发送消息
+  const onSend = async () => 
+    {
+      // 空值判断
+    if (!input.trim() || !user) return;
+    const text = input;
+    setInput(""); // 先清空
+    // 发送消息
+    await sendChatMessage(chatId, user.uid, text);
   };
 
-  if (!user) {
-    return (
-      <View style={styles.centered}>
-        <Text style={styles.muted}>Sign in to chat</Text>
-      </View>
-    );
-  }
+  if (loading) return <ActivityIndicator style={{ marginTop: 50 }} />;
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
+    <KeyboardAvoidingView 
+      style={{ flex: 1, backgroundColor: '#F5F5F5' }} 
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 88 : 0}
+      keyboardVerticalOffset={90}
     >
-      {listenError ? (
-        <View style={[styles.centered, styles.errorBox]}>
-          <Text style={styles.errorText}>{listenError}</Text>
-          <Text style={styles.errorHint}>
-            若是权限错误，请在 Firebase 控制台发布项目里的 firestore.rules。
-          </Text>
-        </View>
-      ) : loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator />
-        </View>
-      ) : (
-        <FlatList
-          ref={listRef}
-          data={messages}
-          keyExtractor={(m) => m.id}
-          contentContainerStyle={styles.listContent}
-          onContentSizeChange={() =>
-            listRef.current?.scrollToEnd({ animated: false })
-          }
-          renderItem={({ item }) => {
-            const mine = item.senderId === user.uid;
-            return (
-              <View
-                style={[
-                  styles.row,
-                  mine ? styles.rowMine : styles.rowOther,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.bubble,
-                    mine ? styles.bubbleMine : styles.bubbleOther,
-                  ]}
-                >
-                  <Text style={styles.bubbleText}>{item.text}</Text>
-                  {item.createdAt ? (
-                    <Text style={styles.time}>
-                      {item.createdAt.toLocaleTimeString(undefined, {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </Text>
-                  ) : null}
-                </View>
+      <FlatList
+        data={messages}
+        keyExtractor={(m) => m.id}
+        contentContainerStyle={{ padding: 10 }}
+        // 关键：inverted 让列表从下往上排，新消息永远在最底
+        // 注意：这需要你的 subscribeMessages 返回的 list 是按时间倒序排好的
+        renderItem={({ item }) => {
+          const isMine = item.senderId === user?.uid;
+          return (
+            <View style={[styles.row, isMine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' }]}>
+              <View style={[styles.bubble, isMine ? styles.myBubble : styles.otherBubble]}>
+                <Text style={{ color: isMine ? '#fff' : '#000' }}>{item.text}</Text>
               </View>
-            );
-          }}
-          ListEmptyComponent={
-            <Text style={styles.empty}>No messages yet. Say hi.</Text>
-          }
-        />
-      )}
+            </View>
+          );
+        }}
+      />
 
-      <View
-        style={[
-          styles.inputBar,
-          { paddingBottom: Math.max(insets.bottom, 8) },
-        ]}
-      >
+      {/* 输入栏 */}
+      <View style={styles.inputBar}>
         <TextInput
           style={styles.input}
           value={input}
           onChangeText={setInput}
-          placeholder="Message"
-          placeholderTextColor="#999"
-          multiline
-          maxLength={2000}
+          placeholder="Type a message..."
         />
-        <Pressable
-          style={[styles.sendBtn, (!input.trim() || sending) && styles.sendOff]}
-          onPress={onSend}
-          disabled={!input.trim() || sending}
-        >
-          {sending ? (
-            <ActivityIndicator color="#fff" size="small" />
-          ) : (
-            <Text style={styles.sendText}>Send</Text>
-          )}
+        <Pressable onPress={onSend} style={styles.sendBtn}>
+          <Text style={{ color: '#fff', fontWeight: 'bold' }}>Send</Text>
         </Pressable>
       </View>
     </KeyboardAvoidingView>
@@ -176,54 +80,11 @@ export function ChatRoom({ chatId }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: BG },
-  centered: { flex: 1, justifyContent: "center", alignItems: "center" },
-  muted: { color: "#6b7280" },
-  listContent: { padding: 12, paddingBottom: 8 },
-  row: { marginBottom: 8, maxWidth: "100%" },
-  rowMine: { alignItems: "flex-end" },
-  rowOther: { alignItems: "flex-start" },
-  bubble: {
-    maxWidth: "82%",
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  bubbleMine: { backgroundColor: BUBBLE_MINE },
-  bubbleOther: { backgroundColor: BUBBLE_OTHER },
-  bubbleText: { fontSize: 16, color: "#111" },
-  time: { fontSize: 11, color: "#666", marginTop: 4, alignSelf: "flex-end" },
-  empty: { textAlign: "center", color: "#888", marginTop: 40 },
-  errorBox: { paddingHorizontal: 24 },
-  errorText: { color: "#b00020", textAlign: "center", fontSize: 15, marginBottom: 12 },
-  errorHint: { color: "#6b7280", textAlign: "center", fontSize: 13, lineHeight: 20 },
-  inputBar: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    paddingHorizontal: 10,
-    paddingTop: 8,
-    backgroundColor: "#f6f6f6",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#ccc",
-  },
-  input: {
-    flex: 1,
-    maxHeight: 100,
-    minHeight: 40,
-    backgroundColor: "#fff",
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    fontSize: 16,
-    marginRight: 8,
-  },
-  sendBtn: {
-    backgroundColor: ACCENT,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 20,
-    marginBottom: 2,
-  },
-  sendOff: { opacity: 0.5 },
-  sendText: { color: "#fff", fontWeight: "700" },
+  row: { width: '100%', marginBottom: 10 },
+  bubble: { padding: 10, borderRadius: 15, maxWidth: '80%' },
+  myBubble: { backgroundColor: '#9D2235' },
+  otherBubble: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#DDD' },
+  inputBar: { flexDirection: 'row', padding: 10, backgroundColor: '#fff', alignItems: 'center' },
+  input: { flex: 1, backgroundColor: '#EEE', borderRadius: 20, paddingHorizontal: 15, height: 40 },
+  sendBtn: { marginLeft: 10, backgroundColor: '#9D2235', padding: 10, borderRadius: 20 }
 });

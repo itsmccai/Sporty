@@ -7,8 +7,8 @@ import { StyleSheet, View } from "react-native";
 import { Button, Surface, Text, TextInput } from "react-native-paper";
 //surface with elevation
 
-//ref：https://firebase.google.com/docs/auth/web/password-auth?utm_source=chatgpt.com&hl=zh-cn
-//https://oss.callstack.com/react-native-paper/docs/components/TextInput/?utm_source=chatgpt.com reactpaper
+//ref：https://firebase.google.com/docs/auth/web/password-auth?utm_.com&hl=zh-cn
+//https://oss.callstack.com/react-native-paper/docs/components/TextInput/? reactpaper
 
 export default function LoginScreen() 
 {
@@ -34,7 +34,7 @@ export default function LoginScreen()
       //获取用户信息
       const userSnap = await getDoc(doc(db, "users", user.uid));
       //获取用户信息中的onboardingCompleted
-      const completed = userSnap.data()?.onboardingCompleted === true;
+      const completed = userSnap.data()?.onboardingCompleted === true; //step5 完成 onboarding 后 会写入 true
       //true为老用户直接跳【tab】 false为新用户 跳转【onboarding】页面
       if (completed) 
         {

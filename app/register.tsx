@@ -6,11 +6,11 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Button, Surface, Text, TextInput } from "react-native-paper";
 
-//refs：https://firebase.google.com/docs/auth/web/password-auth?utm_source=chatgpt.com&hl=zh-cn
+//refs：https://firebase.google.com/docs/auth/web/password-auth?
 
 export default function RegisterScreen() 
 {
-  const [email, setEmail] = useState<string>("");
+  const [email, setEmail] = useState<string>(""); //current setcurrent
   const [password, setPassword] = useState<string>("");
   const [loading, setLoading] = useState(false);
 
@@ -23,11 +23,11 @@ export default function RegisterScreen()
     setLoading(true);
     try 
     {
-      const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const result = await createUserWithEmailAndPassword(auth, email.trim(), password); //result返回很多信息 包含user
       const user = result.user;
       //email 因为用户可能没有email 或者 email是空
       let userEmail = "";
-      //如果user.email存在 就用这个
+      //处理返回的user对象里有没有email
       if (user.email) 
         {
         userEmail = user.email;
@@ -58,7 +58,8 @@ export default function RegisterScreen()
       {
         alert("Registration failed");
       }
-    } finally 
+    } 
+    finally 
     {
       setLoading(false);
     }
